@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <!-- 모바일 화면과 노치(cutout) 영역까지 쓰도록 설정 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#487B80">
+  <meta name="color-scheme" content="light dark">
+  <title>MyToDo</title>
+  <!-- 저장된 테마를 화면이 그려지기 전에 적용해 깜빡임을 줄입니다 -->
+  <script>
+    (function () {
+      var saved = null;
+      try { saved = localStorage.getItem("mytodo.theme"); } catch (e) {}
+      var theme = saved === "dark" || saved === "light" ? saved : "light";
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
+  <!-- 드림코어 글꼴: 제목은 Cormorant Garamond, 한글 본문은 Gowun Batang -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,300&family=Gowun+Batang&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./style.css?v=7">
+</head>
+<body>
+  <!-- 배경 장식: 클릭을 막지 않도록 aria-hidden 처리 -->
+  <div class="scene" aria-hidden="true">
+    <div class="mist mist-a"></div>
+    <div class="mist mist-b"></div>
+    <div class="mist mist-c"></div>
+    <div class="water"></div>
+    <div class="grain"></div>
+  </div>
+
+  <!-- 동작 결과를 잠시 보여 주는 상단 메시지 -->
+  <div id="event-message" class="event-message" role="status" aria-live="polite">
+    <svg class="event-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+    <span id="event-title"></span>
+    <button id="undo-btn" class="undo-btn" type="button" hidden>되돌리기</button>
+  </div>
+
+  <main class="app">
+    <!-- 라이트 / 다크 전환 버튼 -->
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false">
+      다크 모드
+    </button>
+
+    <!-- One UI 보기 영역: 제목과 상태만 두고, 누르는 버튼은 두지 않음 -->
+    <header class="viewing-area">
+      <div class="moon" aria-hidden="true"></div>
+      <h1 class="title">MyToDo</h1>
+      <p class="subtitle">달빛 위에 띄우는 하루</p>
+      <p id="today-label" class="today-label"></p>
+
+      <!-- 전체 / 완료 / 진행중 요약 -->
+      <section class="stats" aria-label="일정 진행 현황">
+        <div class="stat">
+          <p class="stat-label">전체</p>
+          <p id="stat-total" class="stat-value">0</p>
+        </div>
+        <div class="stat">
+          <p class="stat-label">완료</p>
+          <p id="stat-done" class="stat-value">0</p>
+        </div>
+        <div class="stat">
+          <p class="stat-label">진행중</p>
+          <p id="stat-active" class="stat-value">0</p>
+        </div>
+      </section>
+
+      <p id="todo-count" class="todo-count" hidden></p>
+    </header>
+
+    <!-- 월간 달력: 날짜를 누르면 그날의 일정만 보여 줍니다 -->
+    <section class="calendar" aria-label="달력">
+      <div class="calendar-head">
+        <button id="prev-month" class="icon-btn" type="button" aria-label="이전 달">‹</button>
+        <h2 id="calendar-title" class="calendar-title" aria-live="polite"></h2>
+        <button id="next-month" class="icon-btn" type="button" aria-label="다음 달">›</button>
+        <button id="go-today" class="flat-btn" type="button">오늘</button>
+        <button id="calendar-toggle" class="flat-btn" type="button" aria-expanded="true" aria-controls="calendar-body">접기</button>
+      </div>
+      <div id="calendar-body">
+        <div class="weekdays" aria-hidden="true">
+          <span>일</span><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span>
+        </div>
+        <div id="calendar-grid" class="calendar-grid"></div>
+      </div>
+    </section>
+
+    <!-- One UI 상호 작용 영역: 목록과 입력을 손이 닿는 아래쪽에 둠 -->
+    <section class="interaction-area" aria-label="일정 목록">
+      <!-- 보기 범위, 검색, 필터 -->
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="보기 범위">
+          <button class="seg-btn" type="button" data-scope="all" aria-pressed="true">전체 일정</button>
+          <button class="seg-btn" type="button" data-scope="day" aria-pressed="false">선택한 날</button>
+          <button class="seg-btn" type="button" data-scope="overdue" aria-pressed="false">기한 지남</button>
+        </div>
+
+        <label class="sr-only" for="search-input">일정 검색</label>
+        <input id="search-input" class="field" type="search" placeholder="제목이나 메모 검색">
+
+        <div class="filter-row">
+          <label class="sr-only" for="status-filter">상태 필터</label>
+          <select id="status-filter" class="field">
+            <option value="all">모든 상태</option>
+            <option value="active">진행중</option>
+            <option value="done">완료</option>
+          </select>
+          <label class="sr-only" for="category-filter">분류 필터</label>
+          <select id="category-filter" class="field">
+            <option value="all">모든 분류</option>
+            <option value="personal">개인</option>
+            <option value="work">업무</option>
+            <option value="study">공부</option>
+            <option value="etc">기타</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="list-head">
+        <h2 id="list-title" class="list-title"></h2>
+        <button id="clear-done" class="flat-btn" type="button" hidden>완료 항목 삭제</button>
+      </div>
+
+      <p id="storage-error" class="notice" role="alert" hidden>저장하지 못했어요. 이 창을 닫으면 일정이 사라질 수 있어요.</p>
+
+      <ul id="todo-list" class="todo-list" hidden></ul>
+
+      <p id="empty-message" class="empty-message" hidden></p>
+
+      <div class="dock">
+        <!-- 입력창 + 추가 버튼: 엄지가 닿기 쉬운 하단 -->
+        <form id="todo-form" class="todo-form" autocomplete="off">
+          <div class="form-row">
+            <label class="sr-only" for="todo-input">일정 입력</label>
+            <input
+              id="todo-input"
+              class="todo-input"
+              type="text"
+              maxlength="80"
+              placeholder="무엇을 띄워 볼까요?"
+            >
+            <button class="add-btn" type="submit">추가</button>
+          </div>
+          <div class="form-row quick-row">
+            <label class="sr-only" for="quick-date">날짜</label>
+            <input id="quick-date" class="field" type="date">
+            <label class="sr-only" for="quick-time">시간 (선택)</label>
+            <input id="quick-time" class="field" type="time" title="시간 (선택)">
+            <button id="detail-add" class="flat-btn" type="button" aria-label="상세 입력">상세</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- 개발자 정보 -->
+    <footer class="footer" lang="en">Mady by Haewon &amp; Cursor</footer>
+  </main>
+
+  <!-- 상세 입력과 수정에 함께 쓰는 창 -->
+  <dialog id="editor" class="editor" aria-labelledby="editor-title">
+    <form id="editor-form" class="editor-form" novalidate autocomplete="off">
+      <h2 id="editor-title" class="editor-title">일정 추가</h2>
+
+      <label class="editor-field">
+        <span>제목</span>
+        <input id="edit-text" class="field" type="text" maxlength="80" required>
+      </label>
+
+      <div class="editor-grid">
+        <label class="editor-field">
+          <span>날짜</span>
+          <input id="edit-date" class="field" type="date">
+        </label>
+        <label class="editor-field">
+          <span>시간 (선택)</span>
+          <input id="edit-time" class="field" type="time">
+        </label>
+        <label class="editor-field">
+          <span>분류</span>
+          <select id="edit-category" class="field">
+            <option value="personal">개인</option>
+            <option value="work">업무</option>
+            <option value="study">공부</option>
+            <option value="etc">기타</option>
+          </select>
+        </label>
+        <label class="editor-field">
+          <span>중요도</span>
+          <select id="edit-priority" class="field">
+            <option value="high">높음</option>
+            <option value="normal">보통</option>
+            <option value="low">낮음</option>
+          </select>
+        </label>
+      </div>
+
+      <label class="editor-field">
+        <span>메모 (선택)</span>
+        <textarea id="edit-memo" class="field" rows="3" maxlength="300" placeholder="장소나 준비물을 적어 두세요"></textarea>
+      </label>
+
+      <p id="editor-error" class="notice" role="alert" hidden></p>
+
+      <div class="editor-actions">
+        <button id="editor-cancel" class="flat-btn" type="button">취소</button>
+        <button class="add-btn" type="submit">저장</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="./script.js?v=7"></script>
+</body>
+</html>
